@@ -562,7 +562,8 @@ const difficulties=[
  {name:'困难',damage:1.25,hp:1.3},
  {name:'炼狱',damage:1.5,hp:1.6}
 ];
-const defaultSettings={difficulty:1,maxElites:3,bossDmgGrowth:5,bossHpGrowth:20,bossSpeedGrowth:10,deathDrop:false,deathDropGear:false,deathKeep:50};
+const lookAxes=['mouseX','mouseY','touchX','touchY'];
+const defaultSettings={mouseX:100,mouseY:100,touchX:100,touchY:100,difficulty:1,maxElites:3,bossDmgGrowth:5,bossHpGrowth:20,bossSpeedGrowth:10,deathDrop:false,deathDropGear:false,deathKeep:50};
 let settings={...defaultSettings},deathLog=[],deathCount=0,lastDeathLost=0,lastDeathGear='',deathPage=0;
 const difficultyOf=()=>difficulties[settings.difficulty]||difficulties[1];
 function saveSettings(){try{localStorage.setItem('pigSettings',JSON.stringify(settings))}catch{}}
@@ -573,6 +574,7 @@ try{
   for(const k in defaultSettings)if(k in raw&&typeof raw[k]===typeof defaultSettings[k])settings[k]=raw[k];
   const fix=(k,lo,hi)=>{const v=Number(settings[k]);settings[k]=Number.isFinite(v)?clamp(round(v),lo,hi):defaultSettings[k]};
   fix('difficulty',0,difficulties.length-1);fix('maxElites',0,5);fix('bossDmgGrowth',0,100);fix('bossHpGrowth',0,200);fix('bossSpeedGrowth',0,100);fix('deathKeep',0,100);
+  for(const axis of lookAxes)fix(axis,25,300);
  }
  const saved=JSON.parse(localStorage.getItem('pigDeaths')||'null');
  if(saved&&Array.isArray(saved.items)){deathLog=saved.items.filter(r=>r&&typeof r==='object'&&Number.isFinite(Number(r.at))).slice(0,200);deathCount=Math.max(deathLog.length,Math.max(0,round(Number(saved.count)||0)))}
@@ -2802,10 +2804,50 @@ function journeyMenu(){
   }
  })
 }
+let sensitivityDrag=null,lookBack='pause';
+function setAxis(axis,value){
+ settings[axis]=clamp(round(value/5)*5,25,300);
+ saveSettings()
+}
+function slideLook(x){
+ const {axis,left,width}=sensitivityDrag;
+ setAxis(axis,25+275*(x-left)/width)
+}
+function sensitivityPanel(){
+ const scale=min((W-24)/520,(H-24)/448,1.12);
+ at(W/2,H/2,scale,()=>{
+  block(-255,-224,510,448,cream,'#8d765b',19,4);
+  rect(-253,-223,506,65,navy,[16,16,0,0]);
+  text('视角灵敏度',-225,-190,24,white);
+  text('100% 为原始速度',224,-190,16,gold,'right');
+  lookAxes.forEach((key,i)=>{
+   const y=-115+65*i,ratio=(settings[key]-25)/275;
+   rect(-235,y-28,470,56,'#f1e4c7',11);
+   text(['鼠标水平','鼠标垂直','触屏水平','触屏垂直'][i],-222,y,17,ink);
+   rect(-85,y-5,190,10,'#c4b493',5);
+   rect(-85,y-5,190*ratio,10,i<2?'#347ec0':'#008b81',5);
+   rect(-35,y-10,3,20,navy,1);
+   disk(-85+190*ratio,y,11,gold,2);
+   button('slide:'+key,-85,y-25,190,50);
+   for(const d of [-1,1]){
+    const x=d<0?-116:136;
+    rect(x-19,y-20,38,40,navy,9);
+    text(d<0?'−':'+',x,y,24,white,'center');button('axis:'+key+':'+d,x-21,y-25,42,50)
+   }
+   text(settings[key]+'%',222,y,18,navy,'right')
+  });
+  text('拖动滑块调速，点加减号微调 5%',0,132,16,navy,'center');
+  for(const [x,w,id,title,color] of [[-230,147,'resetLook','恢复默认','#f8c792'],[-71,122,'lookBack','返回','#b6e0ff'],[63,167,'close','继续游戏',gold]]){
+   block(x,156,w,45,color,'#9c7953',10,2);
+   text(title,x+w/2,179,19,ink,'center');button(id,x,152,w,56)
+  }
+ })
+}
 function modal(){
  rect(0,0,W,H,'#0c162791');
  buttons=[];
  if(['atlas','result','confirm'].includes(menu))return journeyMenu();
+ if(menu==='sensitivity')return sensitivityPanel();
  let mod=menu==='mods',supply=menu==='supply',arms=menu==='arms',settingsView=menu==='settings',deathsView=menu==='deaths',shop=menu==='shop'||mod||supply||arms||settingsView||deathsView,dead=menu==='dead',quest=menu==='quest',h=shop?488:quest?456:378;
  let s=min((W-24)/520,(H-24)/h,1.12);
  at(W/2,H/2,s,()=>{
@@ -2864,10 +2906,11 @@ function modal(){
   text('死亡后保留金币',-215,dy+81,17,ink);
   stepper(dy+58,'deathKeep',settings.deathKeep+'%');
   const ry=dy+100;
-  block(-233,ry,466,38,'#465b7b','#273752',10,2);
-  text('死亡记录 · 共 '+deathCount+' 次',-214,ry+25,17,white);
-  text('查看 ›',210,ry+25,17,'#ffdc56','right');
-  button('deaths',-233,ry-3,466,46);
+  block(-233,ry,244,38,'#465b7b','#273752',10,2);
+  text('死亡记录 · '+deathCount+' 次 ›',-111,ry+20,17,white,'center');
+  button('deaths',-233,ry-3,244,46);
+  block(22,ry,211,38,gold,'#ae7025',10,2);
+  text('视角灵敏度 ›',127,ry+20,17,ink,'center');button('sensitivity',22,ry-3,211,46);
   text(noticeTime>0?notice:'当前：'+difficultyOf().name+' 难度 · 猪伤害 ×'+difficultyOf().damage.toFixed(2)+' · 猪血量 ×'+difficultyOf().hp.toFixed(2),0,y+468,14,'#82432e','center');
   return
  }
@@ -2951,7 +2994,8 @@ function modal(){
  let lines=touch?['左手摇杆，右手拖动转向，按住攻击可连击','连按跳跃二段跳，再按下砸。冲刺时无敌','格挡刷新电摇，电摇能引开攻仓猪','点右上地图寻宝或提前入夜，点悬赏挑战首领']:['WASD 移动 · 左键攻击 · 滚轮或数字换武器','Shift 冲刺 · 空格二段跳 · 空中按 C 下砸','右键或 R 格挡 · X 电摇 · F 放屁 · B 回仓','E 商店 · Q 悬赏 · G 地图和入夜 · M 声音'];
  lines.forEach((s,i)=>text(s,0,y+146+i*34,17,ink,'center'));
  block(-219,-y-83,155,51,'#ffc89f','#965932');text('重新开局',-141,-y-56,19,ink,'center');button('confirm',-219,-y-89,155,66);
- block(-42,-y-83,262,51,gold,'#ae7025');text('继续游戏',89,-y-56,21,ink,'center');button('close',-42,-y-89,262,66);
+ block(-53,-y-83,119,51,'#a9ecfa','#487586');text('灵敏度',6,-y-56,19,ink,'center');button('sensitivity',-53,-y-89,119,66);
+ block(77,-y-83,143,51,gold,'#ae7025');text('继续游戏',148,-y-56,20,ink,'center');button('close',77,-y-89,143,66);
  return
  }
  block(-117,-y-84,234,54,gold,'#ae7025');text(dead?'满血复活':'继续游戏',0,-y-57,22,ink,'center');button(dead?'revive':'close',-118,-y-88,236,67)
@@ -3029,6 +3073,7 @@ function hud(){
  if(menu)modal();
 }
 function clearInputs(){
+ sensitivityDrag=null;
  keys={};stick.x=stick.y=0;joystick=null;shooting=holding=false;look=null;attackID=null;
 }
 let look=null,attackID=null,unlocking=false;
@@ -3041,9 +3086,20 @@ function lock(){
  if(touch||document.pointerLockElement||!ui.requestPointerLock)return;
  try{ui.requestPointerLock()?.catch(()=>{})}catch{}
 }
-function closeMenu(){menu='';active=true;lock();hud()}
+function closeMenu(){sensitivityDrag=null;menu='';active=true;lock();hud()}
 function click(id,e){
+ if(id.startsWith('axis:')){
+  const [,key,dir]=id.split(':');setAxis(key,settings[key]+5*Number(dir));hud();return
+ }
+ if(id.startsWith('slide:')){
+  const b=buttons.find(b=>b.id===id);
+  sensitivityDrag={id:e.pointerId,axis:id.split(':')[1],left:b.x,width:b.w};
+  slideLook(e.clientX);hud();return
+ }
  switch(id){
+ case 'sensitivity':lookBack=menu==='settings'?'settings':'pause';openMenu('sensitivity');break;
+ case 'lookBack':openMenu(lookBack);break;
+ case 'resetLook':for(const axis of lookAxes)settings[axis]=100;saveSettings();break;
  case 'atlas':case 'confirm':case 'supply':case 'arms':case 'shop':openMenu(id);break;
  case 'guard':blockHit();break;
  case 'taunt':taunt();break;
@@ -3135,20 +3191,24 @@ ui.onpointerdown=e=>{
  if(touch){if(e.clientX<W*.36&&e.clientY>H*.5)click('move',e);else startLook(e)}
  else{startLook(e);lock();holding=true;attack()}
 };
-function turn(dx,dy,t){
- P.yaw+=dx*t;P.pitch=clamp(P.pitch-dy*t,-1.32,1.24)
+function turn(dx,dy,t,finger=false){
+ P.yaw+=dx*t*(finger?settings.touchX:settings.mouseX)/100;
+ P.pitch=clamp(P.pitch-dy*t*(finger?settings.touchY:settings.mouseY)/100,-1.32,1.24)
 }
 ui.onpointermove=e=>{
+ if(menu==='sensitivity'&&sensitivityDrag?.id===e.pointerId){slideLook(e.clientX);return}
  if(menu){ui.style.cursor=find(e.clientX,e.clientY)?'pointer':'default';return}
  if(document.pointerLockElement){turn(e.movementX,e.movementY,.0026);return}
  if(joystick&&e.pointerId===joystick.id){
  let x=e.clientX-joystick.x,y=e.clientY-joystick.y,k=max(hypot(x,y),min(55,W*.095,H*.12));stick.x=x/k;stick.y=y/k;return
  }
  if(look&&look.id===e.pointerId){
- turn(e.clientX-look.x,e.clientY-look.y,touch?3.5/max(560,W):.004);startLook(e)
+ const finger=e.pointerType==='touch';
+ turn(e.clientX-look.x,e.clientY-look.y,finger?3.5/max(560,W):.004,finger);startLook(e)
  }else ui.style.cursor=find(e.clientX,e.clientY)?'pointer':'crosshair';
 };
 function release(e){
+ if(e.pointerId===sensitivityDrag?.id)sensitivityDrag=null;
  if(e.pointerType==='mouse')holding=false;
  if(e.pointerId===look?.id)look=null;
  if(e.pointerId===attackID){shooting=false;attackID=null}
