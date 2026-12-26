@@ -285,6 +285,19 @@ console.log('Boss and raid taunt',await ev(`(()=>{
  if(!(raider.chase>0&&raider.z>z&&barnHP===100&&!gl.getError()))throw Error('aggro');
  return true
 })()`));
+await run('Page.reload',{ignoreCache:true});await sleep(1600);
+console.log('Settings and death records',await ev(fs.readFileSync(fileURLToPath(new URL('settings.js',import.meta.url)),'utf8')));
+await shot('death-records');
+await ev("openMenu('settings')");await sleep(220);await shot('settings');
+await size(844,390,true);await ev('touch=true;resize();hud();');await sleep(350);await shot('settings-mobile');
+await ev("openMenu('deaths')");await sleep(180);await shot('death-records-mobile');
+await size(1280,720,false);
+await run('Page.reload',{ignoreCache:true});await sleep(1600);
+console.log('Persisted settings',await ev(`(()=>{
+ const d=JSON.parse(localStorage.getItem('pigDeaths'));
+ if(settings.difficulty!==1||settings.maxElites!==2||settings.bossDmgGrowth!==10||settings.bossHpGrowth!==30||settings.bossSpeedGrowth!==5||settings.deathDrop!==true||settings.deathKeep!==45||deathCount!==d.count||!deathLog.length)throw Error('settings persistence');
+ return [settings,deathCount,deathLog.length,d.count]
+})()`));
 await run('Browser.close')
 ws.close()
 }finally{

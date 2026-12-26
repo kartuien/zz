@@ -556,6 +556,27 @@ bake();
 let time=0,active=false,menu='',sound=true,gun=false,shoes=false,weapon=0,cash=0,meat=0,food=0,kills=0,level=0,progress=0;
 let player={x:0,z:9,y:0,vy:0,yaw:0,pitch:-.126,hp:100,hurt:0,inv:0},P=player;
 let pigs=[],snacks=[],effects=[],labels=[],notice='',noticeTime=0,attackTime=0,hitTime=0,gas=0,bob=0,moving=0,heal=0;
+const difficulties=[
+ {name:'轻松',damage:.8,hp:.8},
+ {name:'普通',damage:1,hp:1},
+ {name:'困难',damage:1.25,hp:1.3},
+ {name:'炼狱',damage:1.5,hp:1.6}
+];
+const defaultSettings={difficulty:1,maxElites:3,bossDmgGrowth:5,bossHpGrowth:20,bossSpeedGrowth:10,deathDrop:false,deathKeep:50};
+let settings={...defaultSettings},deathLog=[],deathCount=0,lastDeathLost=0,deathPage=0;
+const difficultyOf=()=>difficulties[settings.difficulty]||difficulties[1];
+function saveSettings(){try{localStorage.setItem('pigSettings',JSON.stringify(settings))}catch{}}
+function saveDeaths(){try{localStorage.setItem('pigDeaths',JSON.stringify({count:deathCount,items:deathLog.slice(0,200)}))}catch{}}
+try{
+ const raw=JSON.parse(localStorage.getItem('pigSettings')||'null');
+ if(raw&&typeof raw==='object'){
+  for(const k in defaultSettings)if(k in raw&&typeof raw[k]===typeof defaultSettings[k])settings[k]=raw[k];
+  const fix=(k,lo,hi)=>{const v=Number(settings[k]);settings[k]=Number.isFinite(v)?clamp(round(v),lo,hi):defaultSettings[k]};
+  fix('difficulty',0,difficulties.length-1);fix('maxElites',0,5);fix('bossDmgGrowth',0,100);fix('bossHpGrowth',0,200);fix('bossSpeedGrowth',0,100);fix('deathKeep',0,100);
+ }
+ const saved=JSON.parse(localStorage.getItem('pigDeaths')||'null');
+ if(saved&&Array.isArray(saved.items)){deathLog=saved.items.filter(r=>r&&typeof r==='object'&&Number.isFinite(Number(r.at))).slice(0,200);deathCount=Math.max(deathLog.length,Math.max(0,round(Number(saved.count)||0)))}
+}catch{}
 const missions=[
  ['猪口普查','击败 3 只猪',3,'kill',30],
  ['华莱士试飞员','吃满 3 个汉堡，放屁升空',1,'gas',45],
@@ -670,7 +691,7 @@ function spot(near=6,area=0){
  return {x:0,z:0}
 }
 function spawn(x,z,black=false,a=0){
- let hp=black?150:80;
+ let hp=round((black?150:80)*difficultyOf().hp);
  pigs.push({x,z,a,black,hp,total:hp,size:black?1.12:rand(.91,1.06),phase:rand(0,6),flee:0,flash:0,think:rand(.2,3),dir:a,mode:'',wait:0,cd:0,walk:0})
 }
 spawn(-1.22,4,false,.63);pigs[0].size=1;spawn(3.35,1.2,false,-.94);spawn(-5.9,-.8,true,.76);spawn(-14,-4,false,1.9);spawn(3.4,-8,false,-.33);spawn(8.7,4,true,-.9);
@@ -945,7 +966,7 @@ function skillTick(dt){
   huntTimer-=dt;if(huntTimer<=0){hunterPath=pathField(P.x,P.z);huntTimer=.32}
  }
  dropDeadElites();
- if((nextElite-=dt)<=0)spawnElite()
+ if((nextElite-=dt)<=0){if(elites.length<settings.maxElites)spawnElite();else nextElite=2}
 }
 function tauntAI(p,dt){
  p.flash=max(0,p.flash-dt);p.a=atan2(P.x-p.x,P.z-p.z);
@@ -965,11 +986,13 @@ function tauntAI(p,dt){
  if(p.chase<=0){p.mode='rest';p.wait=.38;p.cd=.4;p.hitCD=.45;p.think=0}
 }
 function spawnElite(){
+ if(elites.length>=settings.maxElites)return;
  for(let i=0;i<48;i++){
   let a=P.yaw+rand(-1.25,1.25)+(i>20?PI:0),r=rand(11,17),x=P.x+sin(a)*r,z=P.z-cos(a)*r;
   if(!free(x,z,1.22)||water(x,z))continue;
   spawn(x,z,false,atan2(P.x-x,P.z-z));const e=pigs.at(-1);elites.push(e);
-  Object.assign(e,{elite:true,size:1.23,hp:378,total:378,hat:'dj',turnIn:1.1,singIn:0,beat:0,hitCD:.55,pace:9,hunter:true});
+  const hp=round(378*difficultyOf().hp);
+  Object.assign(e,{elite:true,size:1.23,hp,total:hp,hat:'dj',turnIn:1.1,singIn:0,beat:0,hitCD:.55,pace:9,hunter:true});
   nextElite=rand(28,49);
   message('♪ 疯狂78猪出没！跳起或格挡',1.95);return
  }
@@ -1108,7 +1131,7 @@ function nightHazards(dt){
   message('拒收快递！猪已弹回 · +60 金币',1.6);
   tone(430,.45,'triangle',1220)
  }else{
-  parcel=null;barnHP=max(0,barnHP-36);
+  parcel=null;barnHP=max(0,barnHP-round(36*difficultyOf().damage));
   burst(q.x,1,q.z,['ff7927','ffa340','ffea85'],30,6);
   if(near)hurt(19);
   tone(141,.45,'sawtooth',38)
@@ -1153,7 +1176,7 @@ function raidAI(p,dt){
   if(p.hitCD<=0){
    if(p.hunter){if(P.y<1.38)hurt(p.black?15:9)}
    else{
-    barnHP=max(0,barnHP-(p.black?22:14));tone(86,.18,'square',45);
+    barnHP=max(0,barnHP-round((p.black?22:14)*difficultyOf().damage));tone(86,.18,'square',45);
     burst(p.x,1.3,p.z,['ff7725','ffc32b'],5)
    }
    p.hitCD=p.hunter?1.62:1.85
@@ -1188,7 +1211,7 @@ function dawn(){
  elites.length=0;nextElite=rand(12,26)
  rantTime=lyric=strum=0;
  for(let p of pigs){
-  p.total=p.black?150:80;p.dance=p.surprise=p.chase=0;
+  p.total=round((p.black?150:80)*difficultyOf().hp);p.dance=p.surprise=p.chase=0;
   Object.assign(p,spot(9,p.area),{mode:'',stun:0,flee:0,flash:0,dead:0,cd:2,hp:p.total,hunter:false})
   mutate(p)
  }
@@ -1220,10 +1243,10 @@ const mods=[
  ['burger','汉堡吸尘器','隔空吸入 4 米内的华莱士',100,'magnet'],
  ['heart','铁皮肚腩','每 15 秒抵挡一次伤害',165,'shield']
 ];
-const bossBaseHP=1150,bossLevelRates={hp:.2,damage:.05,speed:.1},sageBossBuffs={hp:1.3,damage:1.2,speed:1.1};
+const bossBaseHP=1150,sageBossBuffs={hp:1.3,damage:1.2,speed:1.1};
 function bossStats(level,sage){
  const n=level-1;
- return {level,hp:round(bossBaseHP*(1+bossLevelRates.hp*n)*(sage?sageBossBuffs.hp:1)),damage:(1+bossLevelRates.damage*n)*(sage?sageBossBuffs.damage:1),speed:(1+bossLevelRates.speed*n)*(sage?sageBossBuffs.speed:1)};
+ return {level,hp:round(bossBaseHP*(1+settings.bossHpGrowth/100*n)*(sage?sageBossBuffs.hp:1)*difficultyOf().hp),damage:(1+settings.bossDmgGrowth/100*n)*(sage?sageBossBuffs.damage:1),speed:(1+settings.bossSpeedGrowth/100*n)*(sage?sageBossBuffs.speed:1)};
 }
 function summon(sage=wins%2===1){
  if(boss||siege)return;
@@ -1437,6 +1460,46 @@ function shock(p){
  burst(p.x,height(p.x,p.z)+.15,p.z,['ff3732','ff922b','ffdb78'],25,6);
  tone(108,.65,'triangle',37,.18)
 }
+const settingLimits={maxElites:[0,5],bossDmgGrowth:[0,100],bossHpGrowth:[0,200],bossSpeedGrowth:[0,100],deathKeep:[0,100]};
+const settingStep={maxElites:1,bossDmgGrowth:5,bossHpGrowth:5,bossSpeedGrowth:5,deathKeep:5};
+const settingNames={maxElites:'78猪同场上限',bossDmgGrowth:'首领每级伤害',bossHpGrowth:'首领每级血量',bossSpeedGrowth:'首领每级技能速度',deathKeep:'死亡后保留金币'};
+function nudgeSetting(key,dir){
+ const lim=settingLimits[key];if(!lim)return;
+ const old=settings[key];
+ settings[key]=clamp(round(settings[key]+dir*(settingStep[key]||1)),lim[0],lim[1]);
+ if(settings[key]!==old){saveSettings();message(settingNames[key]+'：'+settings[key]+(key==='maxElites'?' 头':'%'),1.3)}
+}
+function setDifficulty(n){
+ n=clamp(round(Number(n)||0),0,difficulties.length-1);
+ if(n===settings.difficulty)return;
+ const before=difficultyOf().hp,after=difficulties[n].hp;
+ settings.difficulty=n;
+ if(before!==after){
+  const k=after/before;
+  for(const p of pigs.concat(storedBoss?[storedBoss]:[])){
+   p.total=max(1,round(p.total*k));
+   if(p.dead)p.hp=0;else p.hp=max(1,min(p.total,round(p.hp*k)))
+  }
+ }
+ saveSettings();
+ message('难度：'+difficulties[n].name+' · 猪伤害 ×'+difficulties[n].damage.toFixed(2)+' · 猪血量 ×'+after.toFixed(2),2.4);
+}
+function recordDeath(){
+ let lost=0;
+ if(settings.deathDrop){const keep=clamp(settings.deathKeep,0,100);lost=floor(cash*(100-keep)/100);cash-=lost}
+ lastDeathLost=lost;
+ deathLog.unshift({at:Date.now(),elapsed:floor(time),day,kills,night:siege,diff:settings.difficulty,lost});
+ if(deathLog.length>200)deathLog.length=200;
+ deathCount++;saveDeaths();
+}
+function formatDeathTime(ms){
+ const d=new Date(Number(ms)||0),z=n=>String(n).padStart(2,'0');
+ return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds())
+}
+function formatRunTime(sec){
+ const s=max(0,floor(Number(sec)||0)),h=floor(s/3600),m=floor(s%3600/60),r=s%60;
+ return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(r).padStart(2,'0')
+}
 function hurt(n){
  if(P.inv>0||menu)return;
  if(guard>0){
@@ -1450,9 +1513,10 @@ function hurt(n){
   shieldDelay=15;P.inv=1.2;message('铁皮肚腩弹开了攻击！',1.3);
   tone(780,.38,'triangle',1440);return;
  }
+ n=round(n*difficultyOf().damage);
  P.hp=max(0,P.hp-n);P.hurt=.45;P.inv=1.1;heal=6;tone(119,.24,'sawtooth',34);
  if(P.hp===0&&wards){P.hp=65;wards--;P.inv=2;message('急救包救场！恢复 65 生命')}
- if(P.hp===0)openMenu('dead')
+ if(P.hp===0){recordDeath();openMenu('dead')}
 }
 function extras(dt){
  shieldDelay=max(0,shieldDelay-dt);
@@ -2699,7 +2763,7 @@ function modal(){
  rect(0,0,W,H,'#0c162791');
  buttons=[];
  if(['atlas','result','confirm'].includes(menu))return journeyMenu();
- let mod=menu==='mods',supply=menu==='supply',arms=menu==='arms',shop=menu==='shop'||mod||supply||arms,dead=menu==='dead',quest=menu==='quest',h=shop?488:quest?456:378;
+ let mod=menu==='mods',supply=menu==='supply',arms=menu==='arms',settingsView=menu==='settings',deathsView=menu==='deaths',shop=menu==='shop'||mod||supply||arms||settingsView||deathsView,dead=menu==='dead',quest=menu==='quest',h=shop?488:quest?456:378;
  let s=min((W-24)/520,(H-24)/h,1.12);
  at(W/2,H/2,s,()=>{
  let y=-h/2;
@@ -2710,13 +2774,78 @@ function modal(){
  }
  if(!dead){rect(192,y+14,43,42,'#fc5a53',9,3);text('×',213,y+34,32,white,'center');button('close',183,y+4,63,64)}
  if(shop){
- ['shop','arms','supply','mods'].forEach((id,j)=>{
-  let x=-243+76*j;
-  rect(x,y+13,70,46,id===menu?gold:'#465b7b',10,2,ink);
-  text(['商店','武器','补给','改造'][j],x+35,y+37,19,id===menu?ink:white,'center');
-  button(id,x,y+6,73,60)
+ ['shop','arms','supply','mods','settings'].forEach((id,j)=>{
+  let x=-243+63*j,on=id===(menu==='deaths'?'settings':menu);
+  rect(x,y+13,60,46,on?gold:'#465b7b',10,2,ink);
+  text(['商店','武器','补给','改造','设置'][j],x+30,y+37,18,on?ink:white,'center');
+  button(id,x,y+6,63,60)
  });
  icon('coin',80,y+36,29);text(''+cash,103,y+37,cash>=100000?15:20,gold);
+ if(settingsView){
+  const top=y+86;
+  rect(-233,top,466,50,'#f3e5c7',11,2,'#decba8');
+  text('难度',-215,top+30,19,ink);
+  difficulties.forEach((d,i)=>{
+   const bx=-102+i*80,on=i===settings.difficulty;
+   block(bx,top+7,76,36,on?gold:'#d8ccb4','#a39375',8,2);
+   text(d.name,bx+38,top+26,16,on?ink:'#54483a','center',2);
+   button('diff'+i,bx-2,top+3,80,44)
+  });
+  const stepper=(rowY,key,value)=>{
+   rect(66,rowY+4,34,26,'#d8ccb4',8,2,'#a39375');text('−',83,rowY+20,20,ink,'center');button('opt:'+key+':-1',64,rowY+1,38,32);
+   text(value,136,rowY+21,16,ink,'center');
+   rect(172,rowY+4,34,26,'#d8ccb4',8,2,'#a39375');text('＋',189,rowY+20,20,ink,'center');button('opt:'+key+':1',170,rowY+1,38,32)
+  };
+  const ely=top+56;
+  rect(-233,ely,466,44,'#f3e5c7',11,2,'#decba8');
+  text('78猪同场上限',-215,ely+19,17,ink);text('0 表示不刷新',-215,ely+35,12,'#7b6b57');
+  stepper(ely+4,'maxElites',settings.maxElites+' 头');
+  const by=ely+50;
+  rect(-233,by,466,116,'#f3e5c7',11,2,'#decba8');
+  text('首领每级成长',-215,by+18,17,ink);text('下一位首领生效',215,by+18,12,'#7b6b57','right');
+  [['bossDmgGrowth','伤害'],['bossHpGrowth','血量'],['bossSpeedGrowth','技能速度']].forEach(([key,label],i)=>{
+   const ry=by+23+i*28;
+   text(label,-215,ry+21,15,ink);
+   stepper(ry,key,'+'+settings[key]+'%')
+  });
+  const dy=by+122;
+  rect(-233,dy,466,66,'#f3e5c7',11,2,'#decba8');
+  text('死亡掉落金币',-215,dy+23,17,ink);
+  block(140,dy+7,82,28,settings.deathDrop?'#ff9a86':'#d8ccb4','#a39375',8,2);
+  text(settings.deathDrop?'开启':'关闭',181,dy+22,16,ink,'center');
+  button('deathDrop',136,dy+2,90,36);
+  text('死亡后保留金币',-215,dy+54,17,ink);
+  stepper(dy+33,'deathKeep',settings.deathKeep+'%');
+  const ry=dy+72;
+  block(-233,ry,466,38,'#465b7b','#273752',10,2);
+  text('死亡记录 · 共 '+deathCount+' 次',-214,ry+25,17,white);
+  text('查看 ›',210,ry+25,17,'#ffdc56','right');
+  button('deaths',-233,ry-3,466,46);
+  text(noticeTime>0?notice:'当前：'+difficultyOf().name+' 难度 · 猪伤害 ×'+difficultyOf().damage.toFixed(2)+' · 猪血量 ×'+difficultyOf().hp.toFixed(2),0,y+446,14,'#82432e','center');
+  return
+ }
+ if(deathsView){
+  text('死亡记录',0,y+104,24,ink,'center');
+  text('累计死亡 '+deathCount+' 次'+(deathCount>deathLog.length?' · 仅显示最近 '+deathLog.length+' 条':''),0,y+130,15,'#6f5b43','center');
+  const per=5,pages=max(1,Math.ceil(deathLog.length/per));deathPage=clamp(deathPage,0,pages-1);
+  if(!deathLog.length)text('还没有死亡记录，活下来再回来看看。',0,y+232,18,ink,'center');
+  deathLog.slice(deathPage*per,deathPage*per+per).forEach((r,i)=>{
+   const t=y+143+i*44;
+   rect(-233,t,466,38,'#f3e5c7',9,2,'#decba8');
+   text(formatDeathTime(r.at),-220,t+16,15,ink);
+   text('击杀 '+round(Number(r.kills)||0)+' 只',219,t+16,15,'#7c2e21','right');
+   const dn=difficulties[r.diff]?difficulties[r.diff].name:'';
+   text('第 '+round(Number(r.day)||1)+' 天'+(r.night?' 夜':'')+' · 本局存活 '+formatRunTime(r.elapsed)+(dn?' · '+dn:''),-220,t+32,12,'#6e5f4f');
+   if(r.lost)text('掉落 '+r.lost+' 金币',219,t+32,12,'#a45a31','right')
+  });
+  if(pages>1){
+   block(-233,y+365,127,32,'#d8ccb4','#9d8b6f',8,2);text('‹ 上一页',-169,y+386,15,ink,'center');button('deathPrev',-233,y+362,127,40);
+   text((deathPage+1)+' / '+pages,0,y+387,16,ink,'center');
+   block(106,y+365,127,32,'#d8ccb4','#9d8b6f',8,2);text('下一页 ›',169,y+386,15,ink,'center');button('deathNext',106,y+362,127,40)
+  }
+  block(-105,y+409,210,36,gold,'#ae7025',9,2);text('返回设置',0,y+431,17,ink,'center');button('backSettings',-108,y+405,216,43);
+  return
+ }
  let rows=[
  ['meat','猪肉 × '+meat,'每块可卖 '+salePrice()+' 金币',meat?'全卖 +'+meat*salePrice():'暂无猪肉','sell'],
  ['knife','菜刀','横扫最多 4 只 · 65 伤害',blade?'已购买':'45 金币','buyKnife'],
@@ -2768,7 +2897,7 @@ function modal(){
 
  }else if(dead){
  text('本局已击败 '+kills+' 只猪',0,y+133,25,ink,'center');
- text('装备和金币都保留，起来继续追！',0,y+195,19,ink,'center');
+ text(lastDeathLost?'掉落了 '+lastDeathLost+' 金币，装备和任务保留':'装备和金币都保留，起来继续追！',0,y+195,19,ink,'center');
  }else{
  text('白天追猪赚金币，夜里守住谷仓 45 秒',0,y+103,20,ink,'center');
  let lines=touch?['左手摇杆，右手拖动转向，按住攻击可连击','连按跳跃二段跳，再按下砸。冲刺时无敌','格挡刷新电摇，电摇能引开攻仓猪','点右上地图寻宝或提前入夜，点悬赏挑战首领']:['WASD 移动 · 左键攻击 · 滚轮或数字换武器','Shift 冲刺 · 空格二段跳 · 空中按 C 下砸','右键或 R 格挡 · X 电摇 · F 放屁 · B 回仓','E 商店 · Q 悬赏 · G 地图和入夜 · M 声音'];
@@ -2878,6 +3007,12 @@ function click(id,e){
   if(menu==='result'&&lastDefense.won){boon=choices[Number(id.at(-1))];closeMenu();message('今日加成 · '+boons[boon][0])}
   break;
  case 'mods':openMenu('mods');break;
+ case 'settings':openMenu('settings');break;
+ case 'deaths':deathPage=0;openMenu('deaths');break;
+ case 'deathPrev':deathPage=max(0,deathPage-1);break;
+ case 'deathNext':deathPage=min(max(0,Math.ceil(deathLog.length/5)-1),deathPage+1);break;
+ case 'backSettings':openMenu('settings');break;
+ case 'deathDrop':settings.deathDrop=!settings.deathDrop;saveSettings();message(settings.deathDrop?'已开启：死亡会按保留比例掉金币':'已关闭：死亡不再掉落金币',1.6);break;
  case 'lightning':case 'shield':case 'magnet':{
   let i=mods.findIndex(m=>m[4]===id);
   if([lightning,magnet,shield][i])break;
@@ -2926,6 +3061,9 @@ function click(id,e){
  case 'knife':selectWeapon(1);break;
  case 'gun':selectWeapon(2);break;
  case 'gas':fart();break;
+ default:
+  if(id.startsWith('diff'))setDifficulty(Number(id.slice(4)));
+  else if(id.startsWith('opt:')){const [,key,dir]=id.split(':');nudgeSetting(key,Number(dir))}
  }
  hud()
 }
