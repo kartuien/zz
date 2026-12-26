@@ -1,7 +1,7 @@
 (()=>{
  const check=[],test=(n,v)=>{check.push([n,!!v]);if(!v)throw Error(n+' failed '+JSON.stringify(check))};
  const sim=sec=>{for(let t=0;t<sec;t+=1/60)update(1/60)};
- touch=true;menu='';active=true;P.yaw=-.24;keys.KeyW=true;holding=true;sim(1.4);clearInputs();
+ touch=true;eventId=0;menu='';active=true;P.yaw=-.24;keys.KeyW=true;holding=true;sim(1.4);clearInputs();
  test('fist chase',weapon===0&&!blade&&!gun&&!club&&kills>=1&&meat>=1);
  const old=P.hp;let b=pigs.find(p=>p.black);
  Object.assign(b,{x:P.x+3,z:P.z,mode:'',cd:0});sim(.25);test('warn',b.mode==='warn');sim(.99);test('hurt',P.hp<old);
