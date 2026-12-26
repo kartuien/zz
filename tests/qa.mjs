@@ -89,7 +89,7 @@ console.log('additional tests',await ev(`(()=>{
  menu='';hurt(35);check('shield',P.hp===78&&shieldDelay>14);
  Object.assign(P,{x:0,z:9,y:0,yaw:0,pitch:-.12});camera();
  for(let i=0;i<3;i++)Object.assign(pigs[i],{x:i*2,z:2,dead:0,hp:150});
- weapon=2;ammo=16;attackTime=0;boost=0;attack();for(let i=0;i<14;i++)updateShots(.016);
+ weapon=2;gunAmp=true;ammo=16;attackTime=0;boost=0;attack();for(let i=0;i<14;i++)updateShots(.016);
  check('chain',pigs.slice(0,3).every(p=>p.hp<150)&&beams.length>=2);
  food=0;Object.assign(snacks[0],{x:3,z:9,dead:0});for(let i=0;i<14;i++)update(1/60);
  check('magnet',food>0);
@@ -164,7 +164,7 @@ await press('quest');await press('sage');
 if(!await ev('boss?.sage&&!menu'))throw Error('Direct challenge');
 console.log('Touch shop, club, dash, double jump, stomp and challenge passed');
 await run('Page.reload',{ignoreCache:true});await sleep(1550);
-await press('shop');await ev('cash=2120');await press('buyGun');await press('supply');
+await press('shop');await ev('cash=2250');await press('buyGun');await press('supply');
 if(initialRoute===await ev("JSON.stringify(caches)"))throw Error('Treasure route did not change');
 await press('chick');await press('chick');await shot('supplies-mobile');
 if(!await ev('cash===0&&chicks.length===2&&!buttons.some(b=>b.id==="chick")'))throw Error('Chick cap');
@@ -286,6 +286,8 @@ console.log('Boss and raid taunt',await ev(`(()=>{
  return true
 })()`));
 await run('Page.reload',{ignoreCache:true});await sleep(1600);
+console.log('Gun upgrades',await ev(fs.readFileSync(fileURLToPath(new URL('gun.js',import.meta.url)),'utf8')));
+await run('Page.reload',{ignoreCache:true});await sleep(1600);
 console.log('Settings and death records',await ev(fs.readFileSync(fileURLToPath(new URL('settings.js',import.meta.url)),'utf8')));
 await shot('death-records');
 await ev("openMenu('settings')");await sleep(220);await shot('settings');
@@ -295,7 +297,7 @@ await size(1280,720,false);
 await run('Page.reload',{ignoreCache:true});await sleep(1600);
 console.log('Persisted settings',await ev(`(()=>{
  const d=JSON.parse(localStorage.getItem('pigDeaths'));
- if(settings.difficulty!==1||settings.maxElites!==2||settings.bossDmgGrowth!==10||settings.bossHpGrowth!==30||settings.bossSpeedGrowth!==5||settings.deathDrop!==true||settings.deathKeep!==45||deathCount!==d.count||!deathLog.length)throw Error('settings persistence');
+ if(settings.difficulty!==1||settings.maxElites!==2||settings.bossDmgGrowth!==10||settings.bossHpGrowth!==30||settings.bossSpeedGrowth!==5||settings.deathDrop!==true||settings.deathDropGear!==true||settings.deathKeep!==45||deathCount!==d.count||!deathLog.length)throw Error('settings persistence');
  return [settings,deathCount,deathLog.length,d.count]
 })()`));
 await run('Browser.close')

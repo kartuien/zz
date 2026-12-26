@@ -562,8 +562,8 @@ const difficulties=[
  {name:'困难',damage:1.25,hp:1.3},
  {name:'炼狱',damage:1.5,hp:1.6}
 ];
-const defaultSettings={difficulty:1,maxElites:3,bossDmgGrowth:5,bossHpGrowth:20,bossSpeedGrowth:10,deathDrop:false,deathKeep:50};
-let settings={...defaultSettings},deathLog=[],deathCount=0,lastDeathLost=0,deathPage=0;
+const defaultSettings={difficulty:1,maxElites:3,bossDmgGrowth:5,bossHpGrowth:20,bossSpeedGrowth:10,deathDrop:false,deathDropGear:false,deathKeep:50};
+let settings={...defaultSettings},deathLog=[],deathCount=0,lastDeathLost=0,lastDeathGear='',deathPage=0;
 const difficultyOf=()=>difficulties[settings.difficulty]||difficulties[1];
 function saveSettings(){try{localStorage.setItem('pigSettings',JSON.stringify(settings))}catch{}}
 function saveDeaths(){try{localStorage.setItem('pigDeaths',JSON.stringify({count:deathCount,items:deathLog.slice(0,200)}))}catch{}}
@@ -858,7 +858,7 @@ function label(x,y,z,text,col){labels.push({x,y,z,text,col,t:.84})}
 const arsenal=[
  {id:'fist',name:'拳头',delay:.235,range:3.52,power:25},
  {id:'knife',name:'菜刀',delay:.345,range:3.95,power:65},
- {id:'gun',name:'大便发射器',delay:.37,range:38,power:80},
+ {id:'gun',name:'大便发射器',delay:.37,range:38,power:60},
  {id:'club',name:'棍木',delay:.54,range:4.6,power:0},
  {id:'katana',name:'武士刀',delay:.31,range:5.35,power:72},
  {id:'guitar',name:'吉他',delay:1.06,range:10,power:56}
@@ -980,7 +980,7 @@ function tauntAI(p,dt){
  }else{
   if(!clearCharge(p,d))p.a=steerHerd(p,P,hunterPath);
   let speed=p.elite?13.8:p.boss?8.2:5.1;
-  if(puddles.some(s=>dist(p,s)<1.7))speed*=.45;
+  if(puddles.some(s=>dist(p,s)<(s.r||1.7)))speed*=.45;
   step(p,sin(p.a)*dt*speed,cos(p.a)*dt*speed,.62);p.walk+=speed*dt*4
  }
  if(p.chase<=0){p.mode='rest';p.wait=.38;p.cd=.4;p.hitCD=.45;p.think=0}
@@ -1005,7 +1005,7 @@ function eliteAI(p,dt){
   p.turnIn=rand(.42,1.07);p.pace=rand(12.5,18);
   p.a=d>18||Math.random()<.48?to+rand(-.095,.095):rand(-PI,PI)
  }
- let run=p.pace*dt*(puddles.some(s=>dist(s,p)<1.7)?.48:1);
+ let run=p.pace*dt*(puddles.some(s=>dist(s,p)<(s.r||1.7))?.48:1);
  let x=p.x,z=p.z;
  step(p,sin(p.a)*run,cos(p.a)*run,.62);
  if(hypot(p.x-x,p.z-z)<run*.29){p.a+=PI*.69;p.turnIn=.35}
@@ -1187,7 +1187,7 @@ function raidAI(p,dt){
  p.a=steerHerd(p,target,p.hunter?hunterPath:barnPath);
  let speed=(p.hunter?3.6:3.15)+min(.95,(day-1)*.15)+(p.black?.55:0);
  if(p.raidDelay>0)speed*=.26;
- if(puddles.some(s=>dist(s,p)<1.7))speed*=.34;
+ if(puddles.some(s=>dist(s,p)<(s.r||1.7)))speed*=.34;
  step(p,sin(p.a)*speed*dt,cos(p.a)*speed*dt,.62);
  if(d<14)for(let b of pigs)if(b!==p&&!b.dead&&abs(b.x-p.x)<1.38&&abs(b.z-p.z)<1.38&&dist(b,p)<1.36){
   let a=atan2(p.x-b.x,p.z-b.z);step(p,dt*1.9*sin(a),dt*1.9*cos(a),.62)
@@ -1238,11 +1238,21 @@ function cycle(dt){
 function owned(i){return [true,blade,gun,club,sword,guitar][i]}
 let boss=null,wins=0,nextBoss=8,waves=[],drops=[],boost=0,combo=0,chain=0;
 let magnet=false,lightning=false,shield=false,shieldDelay=0,beams=[];
+let gunAmp=false,gunOver=false;
+const gunTiers=[
+ {center:60,splash:28,core:1.2,blast:2.6,puddle:1.4,delay:.37,cost:1},
+ {center:80,splash:38,core:1.46,blast:3.15,puddle:1.7,delay:.37,cost:1},
+ {center:120,splash:57,core:2.19,blast:4.725,puddle:2.55,delay:.25,cost:2}
+];
+const gunStats=()=>gunTiers[gunOver?2:gunAmp?1:0];
 const mods=[
  ['gun','导电大便','命中后电击附近两只猪',220,'lightning'],
+ ['gun','大便增幅A','爆炸范围和伤害恢复原版',250,'gunAmp'],
+ ['gun','大便发射器超载','范围伤害×1.5 · 射速↑ · 每发2弹',850,'gunOver'],
  ['burger','汉堡吸尘器','隔空吸入 4 米内的华莱士',100,'magnet'],
  ['heart','铁皮肚腩','每 15 秒抵挡一次伤害',165,'shield']
 ];
+const modOwned=id=>id==='lightning'?lightning:id==='gunAmp'?gunAmp:id==='gunOver'?gunOver:id==='magnet'?magnet:id==='shield'?shield:false;
 const bossBaseHP=1150,sageBossBuffs={hp:1.3,damage:1.2,speed:1.1};
 function bossStats(level,sage){
  const n=level-1;
@@ -1484,11 +1494,43 @@ function setDifficulty(n){
  saveSettings();
  message('难度：'+difficulties[n].name+' · 猪伤害 ×'+difficulties[n].damage.toFixed(2)+' · 猪血量 ×'+after.toFixed(2),2.4);
 }
+function dropOneGear(){
+ const owned=[];
+ if(blade)owned.push(['菜刀','blade']);
+ if(gun)owned.push(['大便发射器','gun']);
+ if(club)owned.push(['棍木','club']);
+ if(sword)owned.push(['武士刀','sword']);
+ if(guitar)owned.push(['吉他','guitar']);
+ if(shoes)owned.push(['阿迪跑鞋','shoes']);
+ if(lightning)owned.push(['导电大便','lightning']);
+ if(gunAmp)owned.push(['大便增幅A','gunAmp']);
+ if(gunOver)owned.push(['大便发射器超载','gunOver']);
+ if(magnet)owned.push(['汉堡吸尘器','magnet']);
+ if(shield)owned.push(['铁皮肚腩','shield']);
+ if(!owned.length)return '';
+ const [name,key]=owned[floor(Math.random()*owned.length)];
+ if(key==='blade')blade=false;
+ else if(key==='gun')gun=false;
+ else if(key==='club')club=false;
+ else if(key==='sword')sword=false;
+ else if(key==='guitar')guitar=false;
+ else if(key==='shoes')shoes=false;
+ else if(key==='lightning')lightning=false;
+ else if(key==='gunAmp'){gunAmp=false;gunOver=false}
+ else if(key==='gunOver')gunOver=false;
+ else if(key==='magnet')magnet=false;
+ else if(key==='shield')shield=false;
+ const wi={blade:1,gun:2,club:3,sword:4,guitar:5}[key];
+ if(wi&&weapon===wi){weapon=0;attackTime=0;hitTime=0;cutStep=cutTime=cutWindow=0;punchExpiry=0}
+ return name;
+}
 function recordDeath(){
  let lost=0;
  if(settings.deathDrop){const keep=clamp(settings.deathKeep,0,100);lost=floor(cash*(100-keep)/100);cash-=lost}
  lastDeathLost=lost;
- deathLog.unshift({at:Date.now(),elapsed:floor(time),day,kills,night:siege,diff:settings.difficulty,lost});
+ const gear=settings.deathDropGear?dropOneGear():'';
+ lastDeathGear=gear;
+ deathLog.unshift({at:Date.now(),elapsed:floor(time),day,kills,night:siege,diff:settings.difficulty,lost,gear});
  if(deathLog.length>200)deathLog.length=200;
  deathCount++;saveDeaths();
 }
@@ -1561,7 +1603,7 @@ function specialModels(){
  if(stomp)ring(stomp.x,stomp.z,4.8-stomp.t*10,.19,'ffde84');
  for(let b of bullets)poopModel(b.x,b.y,b.z,1);
  for(let b of puddles){
-  let r=min(1,b.t*2);
+  let r=min(1,b.t*2)*(b.r||1.7)/1.7;
   ball(b.x,height(b.x,b.z)+.026,b.z,1.44*r,.044,1.31*r,'693819',0,0,1);
   for(let i=0;i<5;i++){
    let a=time+i*1.26,x=b.x+sin(a)*r,z=b.z+cos(a)*r;
@@ -1730,9 +1772,9 @@ function selectWeapon(w){
 }
 function attack(){
  if(attackTime>0||menu)return;
- const tool=arsenal[weapon],ranged=weapon===2;
- if(ranged&&!ammo){attackTime=.58;message('缺弹！吃华莱士或去商店买弹药',1.2);return}
- attackTime=tool.delay;
+ const tool=arsenal[weapon],ranged=weapon===2,gs=ranged?gunStats():null;
+ if(ranged&&ammo<gs.cost){attackTime=.58;message(gs.cost>1?'超载每发需 2 发大便，弹药不足':'缺弹！吃华莱士或去商店买弹药',1.2);return}
+ attackTime=ranged?gs.delay:tool.delay;
  if(!weapon){punch=punchExpiry>0?(punch+1)%3:0;punchExpiry=.72}
  if(weapon===5){
   lyric=1.55;strum=.88;strumPos={x:P.x,z:P.z};guitarSound();
@@ -1761,11 +1803,11 @@ function attack(){
  targets.sort((a,b)=>a.score-b.score);
  let target=targets[0]?.p;
  if(ranged){
-  ammo--;
+  ammo-=gs.cost;
   const start=[P.x+.23*cos(P.yaw),eyeY-.3,P.z+.23*sin(P.yaw)];
   const end=target?impact(target):[P.x+sin(P.yaw)*cos(camPitch)*30,eyeY+sin(camPitch)*30-4,P.z-cos(P.yaw)*cos(camPitch)*30];
   let duration=clamp((target?dist(target):30)/39,.12,.8);
-  bullets.push({x:start[0],y:start[1],z:start[2],start,end,t:0,duration});
+  bullets.push({x:start[0],y:start[1],z:start[2],start,end,t:0,duration,gun:gs});
   return
  }
  if(weapon===4){
@@ -1804,9 +1846,10 @@ function splat(b){
  burst(b.x,b.y,b.z,['804120','bc6533','8b4622','b1d638'],18,4.4);
  tone(117,.27,'sawtooth',34,.085);
  if(b.y>y+3.6)return;
- puddles.push({x:b.x,z:b.z,t:2.6});
- let hits=pigs.filter(p=>!p.dead&&dist(p,b)<3.15).sort((a,c)=>dist(a,b)-dist(c,b));
- for(let p of hits)damage(p,dist(p,b)<1.46?arsenal[2].power:38,2);
+ const g=b.gun||gunStats();
+ puddles.push({x:b.x,z:b.z,t:2.6,r:g.puddle});
+ let hits=pigs.filter(p=>!p.dead&&dist(p,b)<g.blast).sort((a,c)=>dist(a,b)-dist(c,b));
+ for(let p of hits)damage(p,dist(p,b)<g.core?g.center:g.splash,2);
  if(!lightning||!hits.length)return;
  let lastHit=hits[0],selected=new Set([lastHit]);
  for(let j=0;j<2;j++){
@@ -1892,7 +1935,7 @@ function updatePig(p,dt){
  }
  let x=p.x,z=p.z;
  if(mud(x,z)||water(x,z))speed*=.68;
- if(puddles.some(s=>dist(s,p)<1.7))speed*=p.boss?.79:.34;
+ if(puddles.some(s=>dist(s,p)<(s.r||1.7)))speed*=p.boss?.79:.34;
  step(p,sin(p.a)*speed*dt,cos(p.a)*speed*dt,.62);
  if(p.boss){
  p.stuck=d>16||speed&&hypot(x-p.x,z-p.z)<speed*dt*.22?p.stuck+dt:max(0,p.stuck-dt*.3);
@@ -2796,11 +2839,11 @@ function modal(){
    text(value,136,rowY+21,16,ink,'center');
    rect(172,rowY+4,34,26,'#d8ccb4',8,2,'#a39375');text('＋',189,rowY+20,20,ink,'center');button('opt:'+key+':1',170,rowY+1,38,32)
   };
-  const ely=top+56;
+  const ely=top+54;
   rect(-233,ely,466,44,'#f3e5c7',11,2,'#decba8');
   text('78猪同场上限',-215,ely+19,17,ink);text('0 表示不刷新',-215,ely+35,12,'#7b6b57');
   stepper(ely+4,'maxElites',settings.maxElites+' 头');
-  const by=ely+50;
+  const by=ely+48;
   rect(-233,by,466,116,'#f3e5c7',11,2,'#decba8');
   text('首领每级成长',-215,by+18,17,ink);text('下一位首领生效',215,by+18,12,'#7b6b57','right');
   [['bossDmgGrowth','伤害'],['bossHpGrowth','血量'],['bossSpeedGrowth','技能速度']].forEach(([key,label],i)=>{
@@ -2808,20 +2851,24 @@ function modal(){
    text(label,-215,ry+21,15,ink);
    stepper(ry,key,'+'+settings[key]+'%')
   });
-  const dy=by+122;
-  rect(-233,dy,466,66,'#f3e5c7',11,2,'#decba8');
-  text('死亡掉落金币',-215,dy+23,17,ink);
-  block(140,dy+7,82,28,settings.deathDrop?'#ff9a86':'#d8ccb4','#a39375',8,2);
-  text(settings.deathDrop?'开启':'关闭',181,dy+22,16,ink,'center');
-  button('deathDrop',136,dy+2,90,36);
-  text('死亡后保留金币',-215,dy+54,17,ink);
-  stepper(dy+33,'deathKeep',settings.deathKeep+'%');
-  const ry=dy+72;
+  const dy=by+120;
+  rect(-233,dy,466,94,'#f3e5c7',11,2,'#decba8');
+  text('死亡掉落金币',-215,dy+22,17,ink);
+  block(140,dy+5,82,28,settings.deathDrop?'#ff9a86':'#d8ccb4','#a39375',8,2);
+  text(settings.deathDrop?'开启':'关闭',181,dy+20,16,ink,'center');
+  button('deathDrop',136,dy,90,36);
+  text('死亡掉落装备',-215,dy+52,17,ink);
+  block(140,dy+35,82,28,settings.deathDropGear?'#ff9a86':'#d8ccb4','#a39375',8,2);
+  text(settings.deathDropGear?'开启':'关闭',181,dy+50,16,ink,'center');
+  button('deathDropGear',136,dy+30,90,36);
+  text('死亡后保留金币',-215,dy+81,17,ink);
+  stepper(dy+58,'deathKeep',settings.deathKeep+'%');
+  const ry=dy+100;
   block(-233,ry,466,38,'#465b7b','#273752',10,2);
   text('死亡记录 · 共 '+deathCount+' 次',-214,ry+25,17,white);
   text('查看 ›',210,ry+25,17,'#ffdc56','right');
   button('deaths',-233,ry-3,466,46);
-  text(noticeTime>0?notice:'当前：'+difficultyOf().name+' 难度 · 猪伤害 ×'+difficultyOf().damage.toFixed(2)+' · 猪血量 ×'+difficultyOf().hp.toFixed(2),0,y+446,14,'#82432e','center');
+  text(noticeTime>0?notice:'当前：'+difficultyOf().name+' 难度 · 猪伤害 ×'+difficultyOf().damage.toFixed(2)+' · 猪血量 ×'+difficultyOf().hp.toFixed(2),0,y+468,14,'#82432e','center');
   return
  }
  if(deathsView){
@@ -2849,7 +2896,7 @@ function modal(){
  let rows=[
  ['meat','猪肉 × '+meat,'每块可卖 '+salePrice()+' 金币',meat?'全卖 +'+meat*salePrice():'暂无猪肉','sell'],
  ['knife','菜刀','横扫最多 4 只 · 65 伤害',blade?'已购买':'45 金币','buyKnife'],
- ['gun','大便发射器','吃汉堡或买弹药 · 余 '+ammo+' 发',gun?'已购买':'120 金币','buyGun'],
+ ['gun','大便发射器','已削弱 · 可增幅 · 余 '+ammo+' 发',gun?'已购买':'250 金币','buyGun'],
  ['club','棍木','攻击力 0 · 击晕并破领域',club?'已购买':'78 金币','buyClub'],
  ['shoe','阿迪跑鞋','跑速增加 70% · 自动穿戴',shoes?'已穿戴':'75 金币','buyShoes']
  ]; 
@@ -2859,24 +2906,24 @@ function modal(){
   ...rows.slice(1,4)
  ];
  if(supply)rows=[
-  ['gun','大便弹药 × 16','每发消耗 1 颗 · 现有 '+ammo,'40 金币','pack'],
+  ['gun','大便弹药 × 16','通常1颗 · 超载2颗 · 现有 '+ammo,'40 金币','pack'],
   ['chick','寒冰射手  '+chicks.length+'/2','冰鸡游荡 · 豌豆减速，伤害 12',chicks.length===2?'已满员':'1000 金币','chick'],
   ['fist','电摇强化  '+tauntLevel+'/6','引猪追你 · 半径 '+tauntRange()+' 米',tauntLevel===6?'已满级':(350+tauntLevel*220)+' 金币','forge'],
   ['heart','急救包  '+wards+'/3','致命伤时自动回到 65 生命',wards===3?'已装满':'200 金币','ward'],
   ['shop','谷仓维修',siege?'耐久 '+barnHP+'/'+barnMax+' · 修复 100':'入夜后可紧急抢修',!siege?'夜间开放':barnHP===barnMax?'完好':'110 金币','repair']
  ];
- if(mod)rows=mods.map(([ic,name,detail,cost,id],i)=>[ic,name,detail,[lightning,magnet,shield][i]?'已安装':cost+' 金币',id]).concat([
+ if(mod)rows=mods.map(([ic,name,detail,cost,id])=>[ic,name,detail,modOwned(id)?'已安装':cost+' 金币',id]).concat([
   ['chick','极寒鸡粮','豌豆减速范围 4 米 · 到天亮',iceFeed?'已安装':'480 金币','feed'],
   ['pig','谷仓蹦迪球','夜里每 8 秒强制群舞 · 到天亮',disco?'已安装':'850 金币','disco']
  ]);
  rows.forEach(([ic,title,detail,price,id],i)=>{
- let t=y+86+i*68,done=['已满员','已满级','已装满','夜间开放','完好','已安装','已购买','已穿戴','暂无猪肉'].includes(price),rh=62;
- rect(-233,t,466,rh,'#f3e5c7',11,2,'#decba8');icon(ic,-190,t+rh/2,46);text(title,-149,t+rh/2-12,20,ink);text(detail,-149,t+rh/2+12,15,'#516076');
- block(83,t+rh/2-22,128,41,done?'#d0c9ba':gold,done?'#9d917d':'#b87d36');text(price,147,t+rh/2,17,ink,'center');
+ let t=y+86+i*(mod?49:68),done=['已满员','已满级','已装满','夜间开放','完好','已安装','已购买','已穿戴','暂无猪肉'].includes(price),rh=mod?48:62;
+ rect(-233,t,466,rh,'#f3e5c7',11,2,'#decba8');icon(ic,-190,t+rh/2,mod?38:46);text(title,-149,t+rh/2-(mod?8:12),mod?17:20,ink);text(detail,-149,t+rh/2+(mod?11:12),mod?13:15,'#516076');
+ block(83,t+rh/2-(mod?17:22),128,mod?34:41,done?'#d0c9ba':gold,done?'#9d917d':'#b87d36');text(price,147,t+rh/2,mod?15:17,ink,'center');
  if(!done)button(id,77,t+1,140,rh-2)
 
  });
- text(noticeTime>0?notice:arms?'按住攻击连斩，第三刀破锅。电摇后弹吉他伤害翻倍':supply?'吃一个华莱士也能获得 '+(eventId===2?8:4)+' 发大便弹药':mod?'电击需要先买发射器，血条下的蓝线表示护盾充能':'击败粉猪得 1 块肉，黑土猪得 3 块肉',0,y+446,17,'#82432e','center')
+ text(noticeTime>0?notice:arms?'按住攻击连斩，第三刀破锅。电摇后弹吉他伤害翻倍':supply?'吃一个华莱士也能获得 '+(eventId===2?8:4)+' 发大便弹药':mod?'大便增幅需先买发射器；超载需先装增幅A':'击败粉猪得 1 块肉，黑土猪得 3 块肉',0,y+446,17,'#82432e','center')
  }else{
  if(quest){
  let m=missions[level];text(m[0],0,y+111,26,ink,'center');text(m[1]+'   '+progress+' / '+m[2],0,y+153,20,ink,'center');
@@ -2897,7 +2944,8 @@ function modal(){
 
  }else if(dead){
  text('本局已击败 '+kills+' 只猪',0,y+133,25,ink,'center');
- text(lastDeathLost?'掉落了 '+lastDeathLost+' 金币，装备和任务保留':'装备和金币都保留，起来继续追！',0,y+195,19,ink,'center');
+ const lostItems=[];if(lastDeathLost)lostItems.push(lastDeathLost+' 金币');if(lastDeathGear)lostItems.push('装备「'+lastDeathGear+'」');
+ text(lostItems.length?'掉落：'+lostItems.join('、')+'，其余保留':'装备和金币都保留，起来继续追！',0,y+188,18,ink,'center');
  }else{
  text('白天追猪赚金币，夜里守住谷仓 45 秒',0,y+103,20,ink,'center');
  let lines=touch?['左手摇杆，右手拖动转向，按住攻击可连击','连按跳跃二段跳，再按下砸。冲刺时无敌','格挡刷新电摇，电摇能引开攻仓猪','点右上地图寻宝或提前入夜，点悬赏挑战首领']:['WASD 移动 · 左键攻击 · 滚轮或数字换武器','Shift 冲刺 · 空格二段跳 · 空中按 C 下砸','右键或 R 格挡 · X 电摇 · F 放屁 · B 回仓','E 商店 · Q 悬赏 · G 地图和入夜 · M 声音'];
@@ -3013,15 +3061,21 @@ function click(id,e){
  case 'deathNext':deathPage=min(max(0,Math.ceil(deathLog.length/5)-1),deathPage+1);break;
  case 'backSettings':openMenu('settings');break;
  case 'deathDrop':settings.deathDrop=!settings.deathDrop;saveSettings();message(settings.deathDrop?'已开启：死亡会按保留比例掉金币':'已关闭：死亡不再掉落金币',1.6);break;
- case 'lightning':case 'shield':case 'magnet':{
-  let i=mods.findIndex(m=>m[4]===id);
-  if([lightning,magnet,shield][i])break;
-  if(id==='lightning'&&!gun){message('先去商店买大便发射器');break}
-  let price=mods[i][3];
+ case 'deathDropGear':settings.deathDropGear=!settings.deathDropGear;saveSettings();message(settings.deathDropGear?'已开启：死亡会随机掉落一件装备':'已关闭：死亡不再掉落装备',1.6);break;
+ case 'lightning':case 'shield':case 'magnet':case 'gunAmp':case 'gunOver':{
+  const m=mods.find(m=>m[4]===id);
+  if(!m||modOwned(id))break;
+  if((id==='lightning'||id==='gunAmp'||id==='gunOver')&&!gun){message('先去商店买大便发射器');break}
+  if(id==='gunOver'&&!gunAmp){message('超载需要先安装大便增幅A');break}
+  let price=m[3];
   if(cash<price){message('还差 '+(price-cash)+' 金币，去追猪卖肉吧');break}
   cash-=price;
-  if(i===0)lightning=true;else if(i===1)magnet=true;else shield=true;
-  message(mods[i][1]+' 已安装！');tone(480,.35,'triangle',1250);break;
+  if(id==='lightning')lightning=true;
+  else if(id==='gunAmp')gunAmp=true;
+  else if(id==='gunOver')gunOver=true;
+  else if(id==='magnet')magnet=true;
+  else shield=true;
+  message(m[1]+' 已安装！');tone(480,.35,'triangle',1250);break;
  }
  case 'pause':openMenu('pause');break;
  case 'quest':openMenu('quest');break;
@@ -3037,7 +3091,7 @@ function click(id,e){
  case 'sage':case 'haji':
   if(menu==='quest'&&!boss&&!siege){closeMenu();summon(id==='sage')}break;
  case 'buySword':case 'buyGuitar':case 'buyKnife':case 'buyClub':case 'buyGun':case 'buyShoes':{
-  const [index,price]={buyKnife:[1,45],buyGun:[2,120],buyClub:[3,78],buyShoes:[-1,75],buySword:[4,480],buyGuitar:[5,780]}[id];
+  const [index,price]={buyKnife:[1,45],buyGun:[2,250],buyClub:[3,78],buyShoes:[-1,75],buySword:[4,480],buyGuitar:[5,780]}[id];
   if(index===-1?shoes:owned(index))break;
   if(cash<price){message('还差 '+(price-cash)+' 金币，去追猪卖肉吧');break}
   cash-=price;
