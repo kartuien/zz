@@ -904,7 +904,7 @@ const arsenal=[
  {id:'katana',name:'武士刀',delay:.31,range:5.35,power:72},
  {id:'guitar',name:'吉他',delay:1.06,range:10,power:56}
 ];
-let sword=false,guitar=false,cutStep=0,cutWindow=0,cutTime=0,impactPause=0,bladeShake=0;
+let sword=false,guitar=false,cutStep=0,cutWindow=0,cutTime=0,impactPause=0,bladeShake=0,guitarSmashCD=0,guitarSmashTime=0;
 let lyric=0,strum=0,strumPos=null,elites=[],nextElite=rand(12,22);
 let blade=false,club=false,punch=0,punchExpiry=0,bullets=[],puddles=[],domain=null;
 let dashTime=0,dashCD=0,dashAngle=0,airJumps=1,slam=false,stomp=null,slamCD=0;
@@ -1002,7 +1002,7 @@ function skillTick(dt){
  guard=max(0,guard-dt);guardCD=max(0,guardCD-dt);riposte=max(0,riposte-dt);
  tauntCD=max(0,tauntCD-dt);shimmy=max(0,shimmy-dt);rantTime=max(0,rantTime-dt);
  lyric=max(0,lyric-dt);strum=max(0,strum-dt);cutTime=max(0,cutTime-dt);
- bladeShake=max(0,bladeShake-dt);cutWindow-=dt;
+ bladeShake=max(0,bladeShake-dt);cutWindow-=dt;guitarSmashCD=max(0,guitarSmashCD-dt);guitarSmashTime=max(0,guitarSmashTime-dt);
  if(!siege&&(elites.length||pigs.some(p=>!p.dead&&p.chase>0))){
   huntTimer-=dt;if(huntTimer<=0){hunterPath=pathField(P.x,P.z);huntTimer=.32}
  }
@@ -1377,7 +1377,7 @@ function cycle(dt){
 function owned(i){return [true,blade,gun,club,sword,guitar][i]}
 let boss=null,wins=0,nextBoss=8,waves=[],drops=[],boost=0,combo=0,chain=0;
 let magnet=false,lightning=false,shield=false,shieldDelay=0,beams=[];
-let gunAmp=false,gunOver=false;
+let gunAmp=false,gunOver=false,guitarRigid=false;
 const gunTiers=[
  {center:60,splash:28,core:1.2,blast:2.6,puddle:1.4,delay:.37,cost:1},
  {center:80,splash:38,core:1.46,blast:3.15,puddle:1.7,delay:.37,cost:1},
@@ -1388,10 +1388,11 @@ const mods=[
  ['gun','导电大便','命中后电击附近两只猪',220,'lightning'],
  ['gun','大便增幅A','爆炸范围和伤害恢复原版',250,'gunAmp'],
  ['gun','大便发射器超载','范围伤害×1.5 · 射速↑ · 每发2弹',850,'gunOver'],
+ ['guitar','刚性琴弦','吉他伤害 +50% · 56 → 84',850,'guitarRigid'],
  ['burger','汉堡吸尘器','隔空吸入 4 米内的华莱士',100,'magnet'],
  ['heart','铁皮肚腩','每 15 秒抵挡一次伤害',165,'shield']
 ];
-const modOwned=id=>id==='lightning'?lightning:id==='gunAmp'?gunAmp:id==='gunOver'?gunOver:id==='magnet'?magnet:id==='shield'?shield:false;
+const modOwned=id=>id==='lightning'?lightning:id==='gunAmp'?gunAmp:id==='gunOver'?gunOver:id==='guitarRigid'?guitarRigid:id==='magnet'?magnet:id==='shield'?shield:false;
 const bossBaseHP=1150,sageBossBuffs={hp:1.3,damage:1.2,speed:1.1};
 function bossStats(level,sage){
  const n=level-1;
@@ -1673,6 +1674,7 @@ function dropOneGear(){
  if(club)owned.push(['棍木','club']);
  if(sword)owned.push(['武士刀','sword']);
  if(guitar)owned.push(['吉他','guitar']);
+ if(guitarRigid)owned.push(['刚性琴弦','guitarRigid']);
  if(shoes)owned.push(['阿迪跑鞋','shoes']);
  if(lightning)owned.push(['导电大便','lightning']);
  if(gunAmp)owned.push(['大便增幅A','gunAmp']);
@@ -1686,6 +1688,7 @@ function dropOneGear(){
  else if(key==='club')club=false;
  else if(key==='sword')sword=false;
  else if(key==='guitar')guitar=false;
+ else if(key==='guitarRigid')guitarRigid=false;
  else if(key==='shoes'){shoes=false;fastShoes=false}
  else if(key==='lightning')lightning=false;
  else if(key==='gunAmp'){gunAmp=false;gunOver=false}
@@ -2196,8 +2199,9 @@ function attack(){
  if(!weapon){punch=punchExpiry>0?(punch+1)%3:0;punchExpiry=.72}
  if(weapon===5){
   lyric=1.55;strum=.88;strumPos={x:P.x,z:P.z};guitarSound();
+  const power=guitarRigid?round(tool.power*1.5):tool.power;
   for(const p of pigs.slice())if(!p.dead&&hypot(dist(p),height(p.x,p.z)-height(P.x,P.z)-P.y)<tool.range){
-   damage(p,p.chase>0?tool.power*2:tool.power,6);
+   damage(p,p.chase>0?power*2:power,6);
    burst(p.x,height(p.x,p.z)+1.9,p.z,['ffce43','79edf8','ff89f3'],5)
   }
   return
@@ -2257,6 +2261,38 @@ function attack(){
  }
  if(!weapon)damage(target,punch===2?44:tool.power,0);
  else for(let hit of targets.slice(0,4))damage(hit.p,tool.power,1)
+}
+function guitarSmash(){
+ if(menu||weather===5||weapon!==5||!guitar||guitarSmashCD>0||slam||P.y>0)return false;
+ guitarSmashCD=2.4;guitarSmashTime=.34;attackTime=max(attackTime,.55);bladeShake=.2;hitTime=.2;impactPause=.055;lyric=0;strum=0;
+ const sy=height(P.x,P.z)+1.2+P.y;
+ let target=null,best=Infinity;
+ for(const p of pigs){
+  if(p.dead)continue;
+  const dx=p.x-P.x,dz=p.z-P.z,d=hypot(dx,dz),reach=4.2+max(0,p.size-1);
+  if(d>reach)continue;
+  const ang=abs(wrap(atan2(dx,-dz)-P.yaw));
+  if(ang>1.05)continue;
+  const dy=height(p.x,p.z)+p.size*.94-sy;
+  if(hypot(d,dy)>reach)continue;
+  let clear=true;
+  for(let i=.25;i<d-.35;i+=.25)if(obstacle(P.x+dx*i/d,sy+dy*i/d,P.z+dz*i/d)){clear=false;break}
+  if(!clear)continue;
+  const score=ang+d*.04;
+  if(score<best){best=score;target=p}
+ }
+ let hit=false;
+ if(target){
+  hit=true;
+  const heavy=round(180*(guitarRigid?1.5:1));
+  damage(target,heavy,6);
+  const hy=height(target.x,target.z);
+  label(target.x,hy+2.25*target.size,target.z,'重击！','#ffe46a');
+  burst(target.x,hy+1.35,target.z,['ffe263','ff9b45','fff5cf','b988ff'],24,6);
+  burst(P.x+sin(P.yaw)*1.5,sy+.1,P.z-cos(P.yaw)*1.5,['ffdc62','b78aff','fff6d2'],12,4)
+ }
+ tone(92,.32,'sawtooth',31,.14);tone(190,.16,'triangle',55,.09);
+ return hit
 }
 function obstacle(x,y,z){
  return y<height(x,z)||nearby(x,z).some(([a,b,w,h,k])=>abs(x-a)<w&&abs(z-b)<h&&y<ground(a,b)+(k||3.8))
@@ -2923,11 +2959,12 @@ function swordView(s){
  },-.22+(side>0?-1.11:1.28)*a);
 }
 function guitarView(s){
- at(W*(touch?(portrait?.805:.738):.819),H*(portrait?.705:.835)+sin(time*4)*4,s*(portrait?.73:1.02),()=>{
+ const smash=guitarSmashTime>0?sin(PI*(1-guitarSmashTime/.34)):0;
+ at(W*(touch?(portrait?.805:.738):.819),H*(portrait?.705:.835)+sin(time*4)*4-14*smash,s*(portrait?.73:1.02)*(1+.08*smash),()=>{
   guitarModel();
   for(let i=0;i<4;i++)rect(-9,-57+i*3.8,10,4.1,'#854c35',2,.58);
   at(7+14*sin(strum*17)*min(1,strum*4),-5,.31,()=>boxingGlove(true),-1.15)
- },-.98+.063*sin(time*6)*min(1,strum*3))
+ },-.98-.78*smash+.063*sin(time*6)*min(1,strum*3))
 }
 function cockpit(){
  if(job&&!job.race)at(W*.23,H*.74,min(W/1100,H/655),()=>{block(-60,-42,120,94,'#dc924a');rect(-9,-41,18,90,'#f6cb81');rect(-48,-15,96,33,cream,5);text('虎铺急件',0,1,19,ink,'center')},-.12);
@@ -3186,6 +3223,12 @@ function mobile(){
   disk(x,y,31,cd>0?'#19233eae':color,2,white);
   text(cd>0?cd.toFixed(1):title,x,y,18,white,'center',2);
   button(id,x-33,y-33,66,66)
+ }
+ if(weapon===5&&guitar&&weather!==5){
+  const ready=guitarSmashCD<=0&&P.y===0;
+  disk(-235,-158,32,ready?'#a14f29':'#172338ad',2,white);
+  text(guitarSmashCD>0?guitarSmashCD.toFixed(1):'重击',-235,-158,18,white,'center',3);
+  button('guitarSmash',-268,-191,66,66)
  }
  disk(-43,-172,39,food===3?'#85ca2b':'#19233ecb',2,white);icon('fart',-44,-184,37);text('放屁 '+food+'/3',-43,-156,14,white,'center',2.5);button('gas',-85,-215,85,85);
  });
@@ -3764,13 +3807,13 @@ function modal(){
   ['pig','谷仓蹦迪球','夜里每 8 秒强制群舞 · 到天亮',disco?'已安装':'850 金币','disco']
  ]);
  rows.forEach(([ic,title,detail,price,id],i)=>{
- let t=y+86+i*(mod?49:68),done=['已满员','已满级','已装满','夜间开放','完好','已安装','已购买','已穿戴','暂无猪肉'].includes(price),rh=mod?48:62;
- rect(-233,t,466,rh,'#f3e5c7',11,2,'#decba8');icon(ic,-190,t+rh/2,mod?38:46);text(title,-149,t+rh/2-(mod?8:12),mod?17:20,ink);text(detail,-149,t+rh/2+(mod?11:12),mod?13:15,'#516076');
- block(83,t+rh/2-(mod?17:22),128,mod?34:41,done?'#d0c9ba':gold,done?'#9d917d':'#b87d36');text(price,147,t+rh/2,mod?15:17,ink,'center');
+ let t=y+86+i*(mod?43:68),done=['已满员','已满级','已装满','夜间开放','完好','已安装','已购买','已穿戴','暂无猪肉'].includes(price),rh=mod?42:62;
+ rect(-233,t,466,rh,'#f3e5c7',11,2,'#decba8');icon(ic,-190,t+rh/2,mod?34:46);text(title,-149,t+rh/2-(mod?8:12),mod?16:20,ink);text(detail,-149,t+rh/2+(mod?10:12),mod?12:15,'#516076');
+ block(83,t+rh/2-(mod?15:22),128,mod?30:41,done?'#d0c9ba':gold,done?'#9d917d':'#b87d36');text(price,147,t+rh/2,mod?14:17,ink,'center');
  if(!done)button(id,77,t+1,140,rh-2)
 
  });
- text(noticeTime>0?notice:arms?'按住攻击连斩，第三刀破锅。电摇后弹吉他伤害翻倍':supply?'吃一个华莱士也能获得 '+(eventId===2?8:4)+' 发大便弹药':mod?'大便增幅需先买发射器；超载需先装增幅A':'击败粉猪得 1 块肉，黑土猪得 3 块肉',0,y+446,17,'#82432e','center')
+ text(noticeTime>0?notice:arms?'按住攻击连斩，第三刀破锅。电摇后弹吉他伤害翻倍':supply?'吃一个华莱士也能获得 '+(eventId===2?8:4)+' 发大便弹药':mod?'大便增幅需先买发射器；超载需先装增幅A；琴弦需先买吉他':'击败粉猪得 1 块肉，黑土猪得 3 块肉',0,mod?y+458:y+446,mod?15:17,'#82432e','center')
  }else{
  if(quest){
  let m=missions[level];text(m[0],0,y+111,26,ink,'center');text(m[1]+'   '+progress+' / '+m[2],0,y+153,20,ink,'center');
@@ -3862,7 +3905,7 @@ function hud(){
    text(guardCD>0?'格挡 '+guardCD.toFixed(1):'R 格挡',-240,-27,15,guardCD>0?white:'#75fff7');
    text(tauntCD>0?'电摇 '+tauntCD.toFixed(1):'X 电摇',-115,-27,15,tauntCD>0?white:'#eed0ff');
    text(dashCD>0?'冲刺 '+dashCD.toFixed(1):'Shift 冲刺',-240,13,15,dashCD>0?white:'#9defff');
-   text(slamCD>0?'下砸 '+slamCD.toFixed(1):'C 空中下砸',-115,13,15,white)
+   text(slamCD>0?'下砸 '+slamCD.toFixed(1):weapon===5&&guitar&&P.y===0?(guitarSmashCD>0?'重击 '+guitarSmashCD.toFixed(1):'C 吉他重击'):'C 空中下砸',-115,13,15,white)
   })
  }
  if(dashTime>0){
@@ -3962,10 +4005,11 @@ function click(id,e){
  case 'backSettings':openMenu('settings');break;
  case 'deathDrop':settings.deathDrop=!settings.deathDrop;saveSettings();message(settings.deathDrop?'已开启：死亡会按保留比例掉金币':'已关闭：死亡不再掉落金币',1.6);break;
  case 'deathDropGear':settings.deathDropGear=!settings.deathDropGear;saveSettings();message(settings.deathDropGear?'已开启：死亡会随机掉落一件装备':'已关闭：死亡不再掉落装备',1.6);break;
- case 'lightning':case 'shield':case 'magnet':case 'gunAmp':case 'gunOver':{
+ case 'lightning':case 'shield':case 'magnet':case 'gunAmp':case 'gunOver':case 'guitarRigid':{
   const m=mods.find(m=>m[4]===id);
   if(!m||modOwned(id))break;
   if((id==='lightning'||id==='gunAmp'||id==='gunOver')&&!gun){message('先去商店买大便发射器');break}
+  if(id==='guitarRigid'&&!guitar){message('先去武器页买吉他');break}
   if(id==='gunOver'&&!gunAmp){message('超载需要先安装大便增幅A');break}
   let price=m[3];
   if(cash<price){message('还差 '+(price-cash)+' 金币，去追猪卖肉吧');break}
@@ -3973,6 +4017,7 @@ function click(id,e){
   if(id==='lightning')lightning=true;
   else if(id==='gunAmp')gunAmp=true;
   else if(id==='gunOver')gunOver=true;
+  else if(id==='guitarRigid')guitarRigid=true;
   else if(id==='magnet')magnet=true;
   else shield=true;
   message(m[1]+' 已安装！');tone(480,.35,'triangle',1250);break;
@@ -4009,7 +4054,8 @@ function click(id,e){
  case 'fist':selectWeapon(0);break;
  case 'club':selectWeapon(3);break;
  case 'dash':dash();break;
- case 'slam':slamDown();break;
+ case 'guitarSmash':guitarSmash();break;
+ case 'slam':if(weapon===5&&P.y===0&&guitar&&!slam)guitarSmash();else slamDown();break;
  case 'move':joystick={id:e.pointerId,x:e.clientX,y:e.clientY};break;
  case 'attack':attackID=e.pointerId;shooting=true;attack();startLook(e);break;
  case 'jump':jump();break;

@@ -288,6 +288,9 @@ console.log('Boss and raid taunt',await ev(`(()=>{
 await run('Page.reload',{ignoreCache:true});await sleep(1600);
 console.log('Gun upgrades',await ev(fs.readFileSync(fileURLToPath(new URL('gun.js',import.meta.url)),'utf8')));
 await run('Page.reload',{ignoreCache:true});await sleep(1600);
+console.log('Guitar upgrade',await ev(fs.readFileSync(fileURLToPath(new URL('guitar.js',import.meta.url)),'utf8')));
+await shot('guitar-smash-mobile');
+await run('Page.reload',{ignoreCache:true});await sleep(1600);
 console.log('Settings and death records',await ev(fs.readFileSync(fileURLToPath(new URL('settings.js',import.meta.url)),'utf8')));
 await shot('death-records');
 await ev("openMenu('settings')");await sleep(220);await shot('settings');
