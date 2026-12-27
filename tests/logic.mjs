@@ -46,6 +46,15 @@ for(let i=0;i<6000&&job;i++)jobTick(1/60);
 console.log('race',job?.runner,job?.k,notice);assert(!job&&!fastShoes);
 assert(free(54,-40,.4)&&free(54,-42,.6));Object.assign(P,tigerShop);merchantAction('raceJob');for(let g of circuit){Object.assign(P,g);jobTick(.02)}assert(fastShoes&&!job)
 for(let i=0;i<40&&!canMock;i++)merchantAction('hand1');assert(canMock);merchantAction('mock');assert(!canMock)
+tigerBoard=newBoard();markBoard(0,1);boardTick(.1);assert.equal(tigerBoard.grid.filter(Boolean).length,1);
+boardTick(.5);assert(tigerBoard.grid.includes(2));
+tigerBoard={...newBoard(),grid:[1,1,0,0,2,0,0,0,0],wait:.1};
+boardTick(.5);assert.equal(tigerBoard.grid[2],2);
+tigerBoard={...newBoard(),grid:[1,1,0,2,2,0,0,0,1],wait:.1};
+boardTick(.5);assert.equal(tigerBoard.result,2);assert.deepEqual(tigerBoard.line,[3,4,5]);
+tigerBoard={...newBoard(),grid:[1,1,0,0,2,0,0,2,0]};markBoard(2,1);assert.equal(tigerBoard.result,1);
+tigerBoard={...newBoard(),grid:[1,2,1,1,2,2,2,1,0]};markBoard(8,1);assert.equal(tigerBoard.result,3);
+for(let j=0;j<200;j++){const last=lastDrop,q=newDelivery();assert(dist(last,q)>=24&&dist(q,tigerShop)>=54&&!water(q.x,q.z)&&free(q.x,q.z,1)&&barnPath[navCell(q.x,q.z)]<30000)}
 sword=true;weapon=4;cash=3000;meat=299;click('temper');click('ignite');assert(reforged&&!flame&&cash===1800&&meat===299)
 meat=300;click('ignite');assert(flame&&meat===0&&cash===0)
 Object.assign(P,{x:0,z:9,y:0,yaw:0});camera();Object.assign(target,{x:0,z:6,hp:2000,dead:0,kind:'',shell:false})

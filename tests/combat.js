@@ -10,7 +10,7 @@
  let d=dist(t);updatePig(t,.7);updatePig(t,.08);check('chase',dist(t)<d&&t.hp===383);
  let b=pigs[2];Object.assign(b,{x:-4,z:7,hp:150,dead:0});
  selectWeapon(5);attack();
- check('guitar combo',t.hp===271&&b.hp===94&&lyric>1&&strum>0);
+ check('guitar combo',t.hp===259&&b.hp===88&&lyric>1&&strum>0);
  nextElite=.01;skillTick(.02);
  let e=elites[0];
  check('random elite',e&&e.hp===378&&dist(e)>9);
