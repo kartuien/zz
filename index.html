@@ -1732,7 +1732,7 @@ function hurt(n){
  if(job&&!job.race&&n>0){job=null;message('配件磕坏了！无伤送货失败',3)}
  P.hp=max(0,P.hp-n);P.hurt=.45;P.inv=1.1;heal=6;tone(119,.24,'sawtooth',34);
  if(P.hp===0&&wards){P.hp=65;wards--;P.inv=2;message('急救包救场！恢复 65 生命')}
- if(P.hp===0){recordDeath();openMenu('dead')}
+ if(P.hp===0){lastDeathStory=false;recordDeath();openMenu('dead')}
 }
 function extras(dt){
  shieldDelay=max(0,shieldDelay-dt);
@@ -3374,6 +3374,190 @@ function drawBoard(btn){
  text(note,143,70,18,ink,'center');
  btn('boardReset',b.result?'再来一局':'重新开局',68,117,150)
 }
+const storyLines=[
+ '时间很快来到 12 月 24 日。这一天，同样是五条悟和宿傩决战的日子。',
+ '史上最强术士与现代最强术士的对决，正式拉开序幕。',
+ '学生们：“去吧，笨蛋眼罩！要赢啊，五条先生！”',
+ '面对所有加油声，那个最强的男人只回了一句充满自信的“好”。',
+ '茈发动前的 41 秒内，新宿再次响起了五条悟的吟唱。',
+ '“九纲。”“偏光。”“乌与声明。”“表里之间。”',
+ '宿傩明白，自己再也没有任何机会阻止茈的诞生了。',
+ '无限制的虚式如同核爆一般，在新宿亮起冲天的光芒。',
+ '魔虚罗的轮盘在茈中灰飞烟灭。',
+ '废墟之中，全力护住自己的宿傩无力地靠在残破的建筑上支撑身体。',
+ '他的左手和大腿，都被这一击吞噬殆尽。',
+ '同样伤痕累累的五条悟，出现在宿傩面前。',
+ '宿傩立刻强迫自己不再倚靠墙壁，堂堂正正地站在五条悟面前。'
+];
+let narrate=false;try{narrate=localStorage.getItem('pigNarrate')==='1'}catch{}
+let storyStep=0,storyTimer=0,storyPaused=false,storyStage='lines',storyPick='',lastDeathStory=false;
+function voiceAvailable(){
+ try{return typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'}catch{return false}
+}
+function stopStoryVoice(){try{if(typeof speechSynthesis!=='undefined')speechSynthesis.cancel()}catch{}}
+function speakStory(msg){
+ if(!narrate||!sound||!msg||!voiceAvailable())return;
+ try{
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(msg);
+  u.lang='zh-CN';u.rate=1.03;u.pitch=1;
+  const vs=speechSynthesis.getVoices?speechSynthesis.getVoices():[];
+  const v=(vs||[]).find(v=>/^zh[-_]?CN/i.test(v.lang))||(vs||[]).find(v=>/^zh/i.test(v.lang));
+  if(v)u.voice=v;
+  speechSynthesis.speak(u)
+ }catch{}
+}
+function toggleNarrate(){
+ if(!voiceAvailable()){message('当前浏览器不支持中文旁白',1.5);return}
+ narrate=!narrate;
+ try{localStorage.setItem('pigNarrate',narrate?'1':'0')}catch{}
+ if(menu==='story'&&storyStage==='lines'){if(narrate&&!storyPaused)speakStory(storyLines[storyStep]);else stopStoryVoice()}
+}
+const storyPace=s=>clamp(2.8+[...s].length*.105,3.2,8.5);
+function startStory(){
+ stopStoryVoice();
+ storyStep=0;storyTimer=0;storyPaused=false;storyStage='lines';storyPick='';lastDeathStory=false;
+ openMenu('story');speakStory(storyLines[0])
+}
+function closeStory(){stopStoryVoice();openMenu('challenge')}
+function storyNextLine(){
+ if(storyStage!=='lines')return;
+ storyTimer=0;
+ if(storyStep<storyLines.length-1){storyStep++;speakStory(storyLines[storyStep])}
+ else{storyStage='choice';stopStoryVoice()}
+}
+function storyPrevLine(){
+ if(storyStage!=='lines'||storyStep===0)return;
+ storyStep--;storyTimer=0;speakStory(storyLines[storyStep])
+}
+function storyTogglePause(){
+ if(storyStage!=='lines')return;
+ storyPaused=!storyPaused;
+ if(storyPaused)stopStoryVoice();else speakStory(storyLines[storyStep])
+}
+function storySkipToChoice(){if(storyStage==='lines'){stopStoryVoice();storyStage='choice';storyTimer=0}}
+function resolveStory(choice){
+ if(storyStage!=='choice')return;
+ storyPick=choice;stopStoryVoice();
+ if(Math.random()<.5){
+  storyStage='win';
+  if(narrate&&sound)speakStory('你赢了。')
+ }else{
+  storyStage='lose';lastDeathStory=true;
+  P.hp=0;P.hurt=.45;P.inv=0;
+  recordDeath();openMenu('dead')
+ }
+}
+function storyTick(dt){
+ if(menu!=='story'||storyStage!=='lines'||storyPaused)return;
+ storyTimer+=dt;
+ if(storyTimer>=storyPace(storyLines[storyStep])){
+  if(storyStep<storyLines.length-1){storyStep++;storyTimer=0;speakStory(storyLines[storyStep])}
+  else{storyStage='choice';stopStoryVoice()}
+ }
+}
+function storyClick(id){
+ if(id==='storyNext')storyNextLine();
+ else if(id==='storyPrev')storyPrevLine();
+ else if(id==='storyPause')storyTogglePause();
+ else if(id==='storySkip')storySkipToChoice();
+ else if(id==='storyExit')closeStory();
+ else if(id==='storyA')resolveStory('A');
+ else if(id==='storyB')resolveStory('B');
+ else if(id==='storyAgain')startStory()
+}
+function storyKey(k){
+ if(storyStage==='lines'){
+  if(['Enter','Space','ArrowRight'].includes(k))storyNextLine();
+  else if(k==='ArrowLeft')storyPrevLine();
+  else if(k==='KeyP')storyTogglePause();
+  else if(k==='KeyS')storySkipToChoice();
+  else if(k==='Escape'||k==='KeyE'||k==='KeyQ'||k==='KeyG'||k==='KeyV')closeStory()
+ }else if(storyStage==='choice'){
+  if(k==='KeyA'||k==='Digit1')resolveStory('A');
+  else if(k==='KeyB'||k==='Digit2')resolveStory('B');
+  else if(k==='Escape')closeStory()
+ }else if(storyStage==='win'){
+  if(k==='Enter'||k==='Space'||k==='KeyR')startStory();
+  else if(k==='Escape'||k==='KeyE')closeStory()
+ }
+}
+function wrapStory(s,width,size){
+ C.font='900 '+size+'px "Microsoft YaHei","PingFang SC",system-ui,sans-serif';
+ const out=[];let line='';
+ for(const ch of s){
+  if(C.measureText(line+ch).width>width&&line){out.push(line);line=ch}else line+=ch
+ }
+ if(line)out.push(line);
+ return out
+}
+function storyPanel(){
+ const narrow=W<620,cw=narrow?360:720,ch=narrow?560:430;
+ const sc=min((W-24)/cw,(H-24)/ch,1.14);
+ at(W/2,H/2,sc,()=>{
+  const l=-cw/2,t=-ch/2,r=cw/2,b=ch/2;
+  block(l,t,cw,ch,'#19152f','#080613',18,4);
+  rect(l+2,t+2,cw-4,54,'#2a2352',[14,14,0,0]);
+  text('新宿决战',l+24,t+30,narrow?20:24,'#ffe38a');
+  text('12 月 24 日',r-24,t+30,narrow?14:16,'#c8baf4','right');
+  const sb=(id,label,x,y,w,color=gold)=>{
+   block(x,y,w,40,color,'#4d3e6e',9,2);text(label,x+w/2,y+21,17,ink,'center');button(id,x,y-2,w,48)
+  };
+  if(storyStage==='lines'){
+   const line=storyLines[storyStep],last=storyStep===storyLines.length-1;
+   text('序章 · 平安夜的新宿',0,t+86,narrow?15:17,'#bba8f8','center');
+   const fs=narrow?20:25,rows=wrapStory(line,cw-(narrow?52:118),fs),lh=fs*1.68,ty=t+(narrow?124:130);
+   rows.forEach((row,i)=>text(row,0,ty+i*lh,fs,'#fff7e0','center',2,'#0c0a19'));
+   const pb=narrow?b-192:b-108,pw=cw-(narrow?64:112),prog=storyPaused?.35:clamp(storyTimer/storyPace(line),0,1);
+   rect(-pw/2,pb,pw,5,'#0b091a',3);if(prog>0)rect(-pw/2,pb,pw*prog,5,'#8b74ff',3);
+   text(storyPaused?'已暂停':'自动阅读  '+(storyStep+1)+' / '+storyLines.length,0,pb-19,13,'#bba8f8','center');
+   if(narrow){
+    const x0=-cw/2+28,w3=(cw-56-16)/3,y1=b-146,y2=b-96,w2=(cw-56-8)/2;
+    if(storyStep>0)sb('storyPrev','上一句',x0,y1,w3,'#aaa1cf');else{rect(x0,y1,w3,40,'#302a49',9,2);text('上一句',x0+w3/2,y1+21,17,'#7d7597','center')}
+    sb('storyPause',storyPaused?'继续':'暂停',x0+w3+8,y1,w3,'#9f96d8');
+    sb('storyNext',last?'进入抉择':'下一句',x0+2*(w3+8),y1,w3,'#ffe38a');
+    sb('storySkip','跳到抉择',x0,y2,w2,'#f1c86b');
+    sb('storyExit','返回决战页',x0+w2+8,y2,w2,'#bdb4dc')
+   }else{
+    const x0=-cw/2+32,w=(cw-104)/5,yy=b-70;
+    if(storyStep>0)sb('storyPrev','上一句',x0,yy,w,'#aaa1cf');else{rect(x0,yy,w,40,'#302a49',9,2);text('上一句',x0+w/2,yy+21,17,'#7d7597','center')}
+    sb('storyPause',storyPaused?'继续':'暂停',x0+(w+10),yy,w,'#9f96d8');
+    sb('storyNext',last?'进入抉择':'下一句',x0+2*(w+10),yy,w,'#ffe38a');
+    sb('storySkip','跳到抉择',x0+3*(w+10),yy,w,'#f1c86b');
+    sb('storyExit','返回决战页',x0+4*(w+10),yy,w,'#bdb4dc')
+   }
+  }else if(storyStage==='choice'){
+   text('最后的抉择',0,t+100,narrow?22:26,'#ffe38a','center');
+   text('废墟之上，向吼吼虎发动最后的决战。',0,t+145,narrow?16:18,'#fff7e0','center');
+   text('A 和 B 的胜率均为 50%。',0,t+182,narrow?16:18,'#ffdc7a','center');
+   text('落败会死亡，并按当前掉落设置结算。',0,t+213,14,'#c5bbe0','center');
+   const cy=t+(narrow?246:248),bh=64;
+   if(narrow){
+    const x=-cw/2+42,w=cw-84;
+    block(x,cy,w,bh,'#c8b5ff','#5b4785',12,3);text('A',x+w/2,cy+26,27,ink,'center');text('50%',x+w/2,cy+49,14,'#4e3a62','center');button('storyA',x,cy-2,w,bh+8);
+    block(x,cy+76,w,bh,'#ffb5ad','#7d4947',12,3);text('B',x+w/2,cy+102,27,ink,'center');text('50%',x+w/2,cy+125,14,'#5b3030','center');button('storyB',x,cy+74,w,bh+8)
+   }else{
+    const w=210;
+    block(-220,cy,w,bh,'#c8b5ff','#5b4785',12,3);text('A',-220+w/2,cy+26,27,ink,'center');text('50%',-220+w/2,cy+49,14,'#4e3a62','center');button('storyA',-220,cy-2,w,bh+8);
+    block(10,cy,w,bh,'#ffb5ad','#7d4947',12,3);text('B',10+w/2,cy+26,27,ink,'center');text('50%',10+w/2,cy+49,14,'#5b3030','center');button('storyB',10,cy-2,w,bh+8)
+   }
+   sb('storyExit','返回决战页',-95,b-58,190,'#bdb4dc')
+  }else{
+   text('决战胜利',0,t+108,narrow?30:36,'#ffe38a','center',3,'#3b2448');
+   text('你选择了 '+storyPick+'，在 50% 的胜负中活了下来。',0,t+160,narrow?16:19,'#fff7e0','center');
+   text('平安夜的新宿，暂时安静了下来。',0,t+194,narrow?14:16,'#c5bbe0','center');
+   if(narrow){
+    const x=-cw/2+46,w=cw-92;
+    sb('storyAgain','再战一次',x,b-160,w,'#ffe38a');
+    sb('storyExit','返回决战页',x,b-108,w,'#bdb4dc')
+   }else{
+    const w=250;
+    sb('storyAgain','再来一次',-cw/2+46,b-112,w,'#ffe38a');
+    sb('storyExit','返回决战页',70,b-112,w,'#bdb4dc')
+   }
+  }
+ })
+}
 function tigerPanel(){
  const y=-234;
  at(W/2,H/2,min((W-24)/520,(H-24)/476,1.13),()=>{
@@ -3463,6 +3647,7 @@ function farmStore(){
 function modal(){
  rect(0,0,W,H,'#0c162791');
  buttons=[];
+ if(menu==='story')return storyPanel();
  if(['atlas','result','confirm'].includes(menu))return journeyMenu();
  if(menu==='sensitivity')return sensitivityPanel();
  if(['keyPage','errands','fingers','board','challenge','forgeBlade'].includes(menu))return tigerPanel();
@@ -3474,7 +3659,7 @@ function modal(){
  block(-255,y,510,h,cream,'#8d765b',19,4);
  rect(-253,y+1,506,73,navy,[16,16,0,0]);if(!shop){
  icon(quest?'scroll':'pig',-209,y+36,43);
- text(dead?'被猪拱翻了！':quest?'猪圈悬赏':'猪圈大暴走',-173,y+38,25,white)
+ text(dead?(lastDeathStory?'决战落败！':'被猪拱翻了！'):quest?'猪圈悬赏':'猪圈大暴走',-173,y+38,25,white)
  }
  if(!dead){rect(192,y+14,43,42,'#fc5a53',9,3);text('×',213,y+34,32,white,'center');button('close',183,y+4,63,64)}
  if(shop){
@@ -3728,6 +3913,9 @@ function click(id,e){
   else if(tigerBoard.wait<=0)markBoard(+id.at(-1),1);
   hud();return
  }
+ if(id==='voiceMode'){toggleNarrate();hud();return}
+ if(id==='beginStory'){startStory();return}
+ if(menu==='story'){storyClick(id);hud();return}
  if(['hand0','hand1','hand2','mock','parcelJob','raceJob'].includes(id)){merchantAction(id);hud();return}
  if(id==='temper'||id==='ignite'){
   const fire=id==='ignite',cost=fire?1800:1200;
@@ -3893,6 +4081,7 @@ window.onkeydown=e=>{
  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
  enableSound();let k=e.code;
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault();
+ if(menu==='story'){storyKey(k);return}
  if(menu){if(menu==='result'&&lastDefense.won){if(/^Digit[123]$/.test(k))click('boon'+(Number(k.at(-1))-1));return}if(menu!=='dead'&&['Escape','KeyP','KeyE','Enter','KeyG','KeyQ','KeyV'].includes(k))closeMenu();else if(menu==='dead'&&k==='Enter')click('revive');return}
  if(!['KeyW','KeyA','KeyS','KeyD','KeyF','KeyJ','KeyE','KeyP','Space','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','ShiftLeft','ShiftRight','KeyC','Escape','ArrowLeft','ArrowRight','KeyQ','KeyM','KeyG','KeyR','KeyX','KeyB','KeyV'].includes(k))return;
  active=true;keys[k]=true;
@@ -3905,6 +4094,7 @@ function frame(now){
  let dt=clamp((now-last)/1000,0,.085);last=now;
  if(menu)noticeTime-=dt;
  if(menu==='board')boardTick(dt);
+ if(menu==='story')storyTick(dt);
  if(!menu){
  while(dt>.017){update(.017);dt-=.017}update(dt);
  render3d();resized=false
