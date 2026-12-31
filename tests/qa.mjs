@@ -81,8 +81,8 @@ console.log('additional tests',await ev(`(()=>{
  menu='';P.hp=100;P.inv=0;P.y=0;P.x=1;P.z=0;cash=0;
  shock({x:1,z:-2});extras(.22);check('shock damage',P.hp===78);
  P.inv=0;P.y=1;shock({x:1,z:-2});extras(.22);check('evade',P.hp===78&&cash===5);
- P.y=0;waves=[];P.x=3;P.z=-11.28;
- let b=pigs[2];Object.assign(b,{x:3,z:-12.73,dead:0,a:0,mode:'charge',wait:.4});
+ P.y=0;waves=[];P.x=9;P.z=-11.28;
+ let b=pigs[2];Object.assign(b,{x:9,z:-12.73,dead:0,a:0,mode:'charge',wait:.4});
  updatePig(b,1/60);check('fence',P.hp===78&&b.mode==='rest');
  openMenu('mods');cash=500;gun=true;for(let id of ['shield','lightning','magnet'])click(id);
  check('mods',cash===15&&shield&&lightning&&magnet);
@@ -308,6 +308,7 @@ ws.close()
 }finally{
  if(browser.exitCode===null)browser.kill()
 }
+
 
 
 
